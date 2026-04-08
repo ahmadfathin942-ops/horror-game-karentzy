@@ -1,0 +1,464 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>NADIP LALATTTTTTTT</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            background-color: #000;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            font-family: 'Courier New', Courier, monospace;
+            overflow: hidden;
+            user-select: none;
+        }
+
+        #gameContainer {
+            position: relative;
+            box-shadow: 0 0 30px #8B0000; /* Merah darah */
+            border: 4px solid #444;
+            border-radius: 8px;
+        }
+
+        canvas {
+            background: #0a0a0a; /* Hitam pekat */
+            display: block;
+            border-radius: 4px;
+        }
+
+        #uiLayer {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            color: #dcdcdc;
+            text-shadow: 2px 2px 5px #000;
+            z-index: 20;
+        }
+
+        button { pointer-events: auto; }
+
+        h1 {
+            font-size: 30px;
+            margin: 0;
+            color: #ff3333;
+            text-transform: uppercase;
+            letter-spacing: 3px;
+            text-align: center;
+        }
+
+        .controls-info {
+            margin-top: 15px;
+            font-size: 14px;
+            background: rgba(0,0,0,0.7);
+            padding: 10px;
+            border: 1px solid #555;
+            border-radius: 5px;
+            text-align: left;
+            line-height: 1.6;
+        }
+
+        #scoreBoard {
+            position: absolute;
+            top: 10px;
+            width: 100%;
+            text-align: center;
+            font-size: 40px;
+            font-weight: bold;
+            color: #fff;
+            text-shadow: 0 0 10px #ff0000;
+            z-index: 10;
+        }
+
+        .hidden { display: none !important; }
+
+        .btn {
+            background-color: #800000;
+            color: white;
+            border: 2px solid #ff0000;
+            padding: 15px 30px;
+            font-size: 18px;
+            font-weight: bold;
+            cursor: pointer;
+            margin-top: 20px;
+            font-family: inherit;
+            text-transform: uppercase;
+        }
+        .btn:hover { background-color: #a00000; }
+
+    </style>
+</head>
+<body>
+
+    <div id="gameContainer">
+        <div id="scoreBoard">0</div>
+        <canvas id="gameCanvas" width="500" height="600"></canvas>
+        
+        <div id="uiLayer">
+            <h1>Horror Night<br>2 Players</h1>
+            
+            <div class="controls-info">
+                <span style="color:#ff4444">PLAYER 1 (MERAH):</span> Tekan <b>SPASI</b><br>
+                <span style="color:#44ff44">PLAYER 2 (HIJAU):</span> Tekan <b>ENTER</b><br><br>
+                Hindari Nadip & Duri!
+            </div>
+
+            <button id="startBtn" class="btn">MULAI TEROR</button>
+            <button id="restartBtn" class="btn hidden">COBA LAGI</button>
+        </div>
+    </div>
+
+<script>
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    const scoreBoard = document.getElementById('scoreBoard');
+    const uiLayer = document.getElementById('uiLayer');
+    const startBtn = document.getElementById('startBtn');
+    const restartBtn = document.getElementById('restartBtn');
+    const h1Title = document.querySelector('h1');
+
+    let frames = 0;
+    let score = 0;
+    let gameState = 'START';
+    let gameSpeed = 3;
+    let animationId;
+
+    // --- 2 PEMAIN (LALAT) ---
+    class Fly {
+        constructor(color, startX) {
+            this.color = color;
+            this.x = startX;
+            this.y = 200;
+            this.radius = 10;
+            this.velocity = 0;
+            this.gravity = 0.25;
+            this.jumpStrength = -5.5;
+            this.isDead = false;
+        }
+
+        draw() {
+            if (this.isDead) return;
+
+            // Sayap
+            let wingY = (frames % 10 < 5) ? -8 : -4;
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.6)';
+            ctx.beginPath();
+            ctx.ellipse(this.x, this.y + wingY, 10, 5, -0.5, 0, Math.PI*2);
+            ctx.fill();
+
+            // Badan
+            ctx.fillStyle = this.color;
+            ctx.beginPath();
+            ctx.arc(this.x, this.y, this.radius, 0, Math.PI*2);
+            ctx.fill();
+
+            // Mata (Merah Horor)
+            ctx.fillStyle = 'red';
+            ctx.beginPath();
+            ctx.arc(this.x + 4, this.y - 2, 2, 0, Math.PI*2);
+            ctx.fill();
+        }
+
+        update() {
+            if (this.isDead) return;
+
+            this.velocity += this.gravity;
+            this.y += this.velocity;
+
+            // Tabrakan Atap & Lantai
+            if (this.y + this.radius >= canvas.height || this.y - this.radius <= 0) {
+                this.die();
+            }
+        }
+
+        flap() {
+            if (!this.isDead && gameState === 'PLAYING') {
+                this.velocity = this.jumpStrength;
+            }
+        }
+
+        die() {
+            this.isDead = true;
+            gameOver();
+        }
+    }
+
+    let player1 = new Fly('#ff3333', 100); // Merah (Kiri)
+    let player2 = new Fly('#33ff33', 180); // Hijau (Kanan)
+
+    // --- HIASAN BACKGROUND (KUBURAN "S") ---
+    const graves = [];
+    
+    // Generate kuburan acak
+    for(let i=0; i<5; i++) {
+        graves.push({
+            x: Math.random() * canvas.width,
+            y: canvas.height - 40 - (Math.random() * 20),
+            w: 30 + Math.random() * 20,
+            h: 40 + Math.random() * 30
+        });
+    }
+
+    function drawBackground() {
+        // Gambar Bulan (Red Moon)
+        ctx.fillStyle = '#4a0000';
+        ctx.beginPath();
+        ctx.arc(400, 80, 40, 0, Math.PI*2);
+        ctx.fill();
+
+        // Gambar Tanah
+        ctx.fillStyle = '#1a1a1a';
+        ctx.fillRect(0, canvas.height - 20, canvas.width, 20);
+
+        // Gambar Kuburan
+        ctx.fillStyle = '#2b2b2b'; // Abu-abu gelap
+        ctx.font = '20px "Courier New"';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#fff';
+
+        graves.forEach(g => {
+            // Batu nisan
+            ctx.fillStyle = '#333';
+            ctx.fillRect(g.x, g.y, g.w, g.h);
+            
+            // Tulisan S
+            ctx.fillStyle = '#888';
+            ctx.fillText("S", g.x + g.w/2, g.y + g.h/2 + 5);
+            ctx.fillStyle = '#333'; // Reset
+            
+            // Geser kuburan perlahan
+            g.x -= 0.5;
+            if(g.x + g.w < 0) g.x = canvas.width + 50;
+        });
+    }
+
+    // --- RINTANGAN (NADIP DI BAWAH) ---
+    const obstacles = {
+        list: [],
+        width: 70,
+        gap: 180,
+        
+        reset() {
+            this.list = [];
+        },
+
+        draw() {
+            for (let i = 0; i < this.list.length; i++) {
+                let o = this.list[i];
+                
+                // --- RINTANGAN ATAS: DURI TANAMAN MATI ---
+                ctx.fillStyle = '#1e1e1e'; // Hitam kehijauan
+                // Gambar pola duri segitiga
+                ctx.beginPath();
+                ctx.moveTo(o.x, 0);
+                for(let k=0; k < o.top; k+=20) {
+                    ctx.lineTo(o.x + 10, k+20);
+                    ctx.lineTo(o.x + 20, k);
+                }
+                ctx.lineTo(o.x + this.width, o.top);
+                ctx.lineTo(o.x, o.top);
+                ctx.fill();
+
+                // --- RINTANGAN BAWAH: NADIP BERDIRI ---
+                // Platform batu tempat Nadip berdiri
+                let groundY = canvas.height - o.bottom;
+                ctx.fillStyle = '#000'; 
+                ctx.fillRect(o.x, groundY, this.width, o.bottom);
+
+                // Gambar NADIP (Hanya di bawah)
+                drawScaryNadip(o.x + this.width/2, groundY);
+            }
+        },
+
+        update() {
+            if (frames % 140 === 0) {
+                let maxBottom = canvas.height - this.gap - 60;
+                let bottomH = Math.floor(Math.random() * (maxBottom - 50)) + 50;
+                
+                this.list.push({
+                    x: canvas.width,
+                    top: canvas.height - this.gap - bottomH, // Tinggi rintangan atas
+                    bottom: bottomH,                        // Tinggi rintangan bawah
+                    passed: false
+                });
+            }
+
+            for (let i = 0; i < this.list.length; i++) {
+                let o = this.list[i];
+                o.x -= gameSpeed;
+
+                // Cek Tabrakan untuk KEDUA pemain
+                [player1, player2].forEach(p => {
+                    if (p.isDead) return;
+
+                    // Cek Horizontal
+                    if (p.x + p.radius > o.x && p.x - p.radius < o.x + this.width) {
+                        // Cek Vertikal (Nabrak Atas atau Bawah)
+                        if (p.y - p.radius < o.top || p.y + p.radius > canvas.height - o.bottom) {
+                            p.die();
+                        }
+                    }
+                });
+
+                // Skor
+                if (o.x + this.width < player1.x && !o.passed) {
+                    score++;
+                    scoreBoard.innerText = score;
+                    o.passed = true;
+                    if(score % 5 === 0) gameSpeed += 0.3;
+                }
+
+                if (o.x + this.width <= 0) {
+                    this.list.shift();
+                    i--;
+                }
+            }
+        }
+    };
+
+    // --- GAMBAR NADIP VERSI HORROR ---
+    function drawScaryNadip(x, y) {
+        ctx.save();
+        ctx.translate(x, y);
+
+        // Bayangan Nadip
+        ctx.fillStyle = 'rgba(0,0,0,0.5)';
+        ctx.beginPath();
+        ctx.ellipse(0, 0, 15, 5, 0, 0, Math.PI*2);
+        ctx.fill();
+
+        // Kaki (Gelap)
+        ctx.fillStyle = '#050505';
+        ctx.fillRect(-6, -25, 4, 25);
+        ctx.fillRect(2, -25, 4, 25);
+
+        // Badan (Jubah Hitam)
+        ctx.fillStyle = '#111';
+        ctx.beginPath();
+        ctx.moveTo(-10, -25);
+        ctx.lineTo(10, -25);
+        ctx.lineTo(15, -5); // Bawah jubah melebar
+        ctx.lineTo(-15, -5);
+        ctx.fill();
+
+        // Kepala (Tengkorak Putih Pucat)
+        ctx.fillStyle = '#e0e0d0';
+        ctx.beginPath();
+        ctx.arc(0, -35, 10, 0, Math.PI*2);
+        ctx.fill();
+
+        // Mata (Hole Hitam)
+        ctx.fillStyle = '#000';
+        ctx.beginPath();
+        ctx.arc(-4, -36, 2, 0, Math.PI*2);
+        ctx.arc(4, -36, 2, 0, Math.PI*2);
+        ctx.fill();
+
+        // Mulut (Jahitan)
+        ctx.strokeStyle = '#000';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(-3, -30);
+        ctx.lineTo(3, -30);
+        ctx.stroke();
+
+        // Tangan (Menghadap ke depan)
+        ctx.fillStyle = '#111';
+        ctx.fillRect(-12, -20, 6, 15);
+        ctx.fillRect(6, -20, 6, 15);
+
+        ctx.restore();
+        
+        // Nama Nadip (Melayang di atas)
+        ctx.fillStyle = '#ff0000';
+        ctx.font = '12px "Courier New"';
+        ctx.textAlign = 'center';
+        ctx.fillText("NADIP", x, y - 55);
+    }
+
+    // --- KONTROL & LOOP ---
+    function startGame() {
+        player1 = new Fly('#ff3333', 100);
+        player2 = new Fly('#33ff33', 180);
+        obstacles.reset();
+        score = 0;
+        frames = 0;
+        gameSpeed = 3;
+        scoreBoard.innerText = score;
+        gameState = 'PLAYING';
+        
+        uiLayer.classList.add('hidden');
+        h1Title.classList.add('hidden');
+        
+        if(animationId) cancelAnimationFrame(animationId);
+        loop();
+    }
+
+    function gameOver() {
+        if (gameState === 'GAMEOVER') return;
+        gameState = 'GAMEOVER';
+
+        setTimeout(() => {
+            uiLayer.classList.remove('hidden');
+            h1Title.innerHTML = "GAME OVER<br>KEMATIAN";
+            h1Title.classList.remove('hidden');
+            restartBtn.classList.remove('hidden');
+            startBtn.classList.add('hidden');
+        }, 500);
+    }
+
+    function loop() {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+        drawBackground();
+        
+        obstacles.update();
+        obstacles.draw();
+
+        player1.update();
+        player1.draw();
+        player2.update();
+        player2.draw();
+
+        if (gameState === 'PLAYING') {
+            frames++;
+            animationId = requestAnimationFrame(loop);
+        }
+    }
+
+    // INPUT
+    window.addEventListener('keydown', (e) => {
+        if (gameState === 'START' || gameState === 'GAMEOVER') return;
+
+        if (e.code === 'Space') {
+            e.preventDefault(); // Stop scroll
+            player1.flap();
+        }
+        if (e.code === 'Enter') {
+            e.preventDefault(); // Stop trigger tombol
+            player2.flap();
+        }
+    });
+
+    startBtn.addEventListener('click', startGame);
+    restartBtn.addEventListener('click', startGame);
+
+    // Initial draw
+    drawBackground();
+    player1.draw();
+    player2.draw();
+
+</script>
+</body>
+</html>
